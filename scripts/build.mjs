@@ -142,8 +142,14 @@ function banner() {
   const FS = 14.5, CW = FS * 0.6, LH = 27;
   const winW = 470, winH = 252, winX = 752, winY = 74;
   const codeX = 22, codeY = 74;
-  const CHAR_MS = 22, START = 1.4; // segundos
-  let typed = 0;
+  // Digitação como no site: começa em 1,6s e escreve um caractere a cada 18ms.
+  // A quebra de linha também conta como caractere, e o cursor anda junto com cada letra.
+  const CHAR_MS = 18, START = 1.6;
+  const lens = code.map((tokens) => tokens.reduce((n, [, str]) => n + str.length, 0));
+  const offs = lens.map((_, i) => lens.slice(0, i).reduce((n, l) => n + l + 1, 0));
+  const TOTAL = offs.at(-1) + lens.at(-1);
+  const T = (TOTAL * CHAR_MS) / 1000;
+  const key = (g) => f(g / TOTAL);
   let lines = "", clips = "";
   code.forEach((tokens, li) => {
     let col = 0, g = "";
@@ -152,24 +158,33 @@ function banner() {
       g += `<path d="${t.d}" fill="${color}"/>`;
       col += str.length;
     }
-    const begin = (START + (typed * CHAR_MS) / 1000).toFixed(3);
-    const dur = ((col * CHAR_MS) / 1000).toFixed(3);
-    typed += col;
+    // a linha cresce um caractere por vez, no instante global de cada um
+    const widths = [0], times = ["0"];
+    for (let i = 1; i <= col; i++) {
+      widths.push((i * CW + (i === col ? 2 : 0)).toFixed(1));
+      times.push(key(offs[li] + i));
+    }
     clips += `<clipPath id="ln${li}"><rect x="${codeX}" y="${codeY + li * LH - 18}" height="${LH}" width="0">
-        <animate attributeName="width" from="0" to="${(col * CW + 2).toFixed(1)}" begin="${begin}s" dur="${dur}s" calcMode="discrete" values="${Array.from({ length: col + 1 }, (_, i) => (i * CW).toFixed(1)).join(";")}" fill="freeze"/>
+        <animate attributeName="width" calcMode="discrete" values="${widths.join(";")}" keyTimes="${times.join(";")}" begin="${START}s" dur="${T.toFixed(3)}s" fill="freeze"/>
       </rect></clipPath>`;
     lines += `<g clip-path="url(#ln${li})">${g}</g>`;
   });
-  const doneAt = START + (typed * CHAR_MS) / 1000;
-  const lastLine = code.length - 1;
-  const caretX = codeX + code[lastLine].reduce((n, [, s]) => n + s.length, 0) * CW + 2;
+  // cursor: depois do caractere g, fica logo à direita do texto já escrito
+  const caretXs = [], caretYs = [], caretTimes = [];
+  for (let g = 0; g <= TOTAL; g++) {
+    let li = offs.findLastIndex((o) => o <= g);
+    const k = g - offs[li];
+    caretXs.push((codeX + k * CW + 1).toFixed(1));
+    caretYs.push(codeY + li * LH - 14);
+    caretTimes.push(key(g));
+  }
   const fileName = text(mono, "whoami.ts", 74, 27, 11.5);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Guilherme Melo — Desenvolvedor Full Stack">
   <title>Guilherme Melo — Desenvolvedor Full Stack</title>
   <style>${motionCss}
-    .caret { animation: blink 1s steps(1) infinite; }
-    @keyframes blink { 50% { opacity: 0 } }
+    .caret { animation: pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+    @keyframes pulse { 50% { opacity: .5 } }
     .float { animation: float 7s ease-in-out infinite; }
     @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
   </style>
@@ -218,8 +233,8 @@ function banner() {
           <path d="${fileName.d}" fill="${C.muted}"/>
           ${lines}
           <rect class="caret" x="${codeX}" y="${codeY - 14}" width="7.5" height="17" fill="${C.accent}">
-            <set attributeName="x" to="${caretX.toFixed(1)}" begin="${doneAt.toFixed(2)}s" fill="freeze"/>
-            <set attributeName="y" to="${codeY + lastLine * LH - 14}" begin="${doneAt.toFixed(2)}s" fill="freeze"/>
+            <animate attributeName="x" calcMode="discrete" values="${caretXs.join(";")}" keyTimes="${caretTimes.join(";")}" begin="${START}s" dur="${T.toFixed(3)}s" fill="freeze"/>
+            <animate attributeName="y" calcMode="discrete" values="${caretYs.join(";")}" keyTimes="${caretTimes.join(";")}" begin="${START}s" dur="${T.toFixed(3)}s" fill="freeze"/>
           </rect>
         </g>
       </g>
