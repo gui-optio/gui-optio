@@ -230,7 +230,7 @@ function banner() {
 }
 
 // ---------------------------------------------------------- stack em órbita
-function stack() {
+function stack({ globe = true } = {}) {
   const W = 1280, H = 340;
   const cx = W / 2, cy = 520; // centro abaixo da arte: só os topos dos anéis aparecem
   const rings = [
@@ -305,12 +305,17 @@ function stack() {
       <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
     </radialGradient>
     ${cometDefs}
+    <linearGradient id="ringFadeGrad" gradientUnits="userSpaceOnUse" x1="0" y1="200" x2="0" y2="${H}">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="ringFade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#ringFadeGrad)"/></mask>
   </defs>
   <g clip-path="url(#frame)">
     <rect width="${W}" height="${H}" fill="${C.bg}"/>
     <g fill="#fff">${stars(W, H, 60, 23)}</g>
-    <ellipse cx="${cx}" cy="${H + 30}" rx="520" ry="130" fill="url(#globe)" opacity=".7"/>
-    ${arcs}
+    ${globe ? `<ellipse cx="${cx}" cy="${H + 30}" rx="520" ry="130" fill="url(#globe)" opacity=".7"/>` : ""}
+    <g mask="url(#ringFade)">${arcs}</g>
     ${comets}
     ${icons}
     <path d="${title.d}" fill="${C.faint}"/>
@@ -320,6 +325,7 @@ function stack() {
 }
 
 // ------------------------------------------------------ rodapé (horizonte)
+const PHRASE = "Do commit ao deploy.";
 function footer() {
   const W = 1280, H = 360;
   const R = 1500, cx = W / 2, rimY = 250, cy = rimY + R;
@@ -333,15 +339,14 @@ function footer() {
   const sunPath = `M ${(ax - sx).toFixed(1)} ${(ay - sy).toFixed(1)} A ${R} ${R} 0 0 1 ${(bx - sx).toFixed(1)} ${(by - sy).toFixed(1)}`;
   const restPoint = (sunDx + span) / (2 * span); // fração do arco onde o sol descansa
 
-  const head = text(sans, "Se meu trabalho fez sentido pra você,", cx, 104, 40, { tracking: -0.03, anchor: "middle" });
-  const head2 = text(sans, "me chama.", cx, 152, 40, { tracking: -0.03, anchor: "middle" });
+  const head = text(sans, PHRASE, cx, 140, 52, { tracking: -0.035, anchor: "middle" });
 
   // lua pequena, iluminada pelo sol
   const mx = cx + W * 0.3, my = 64;
   const motion = `<animateMotion dur="40s" repeatCount="indefinite" path="${sunPath}" keyPoints="${restPoint.toFixed(3)};1;0;${restPoint.toFixed(3)}" keyTimes="0;.3;.8;1" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1"/>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Se meu trabalho fez sentido pra você, me chama.">
-  <title>Se meu trabalho fez sentido pra você, me chama.</title>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${PHRASE}">
+  <title>${PHRASE}</title>
   <style>${motionCss}</style>
   <defs>${starDefs}
     <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
@@ -398,7 +403,6 @@ function footer() {
 
     <g class="rise">
       <path d="${head.d}" fill="${C.fg}"/>
-      <path d="${head2.d}" fill="${C.fg}"/>
     </g>
 
     <!-- atmosfera, corpo e luz do sol na superfície -->
@@ -425,8 +429,33 @@ function footer() {
 </svg>`;
 }
 
+// ------------------------------------------- stack + horizonte numa arte só
+/** Tira o miolo de um SVG (sem título nem borda) e prefixa os ids pra não colidirem. */
+function inner(svg, prefix) {
+  const body = svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.lastIndexOf("</svg>"));
+  return body
+    .replace(/<title>.*?<\/title>/s, "")
+    .replace(/<rect x="\.5"[^>]*\/>/, "")
+    .replace(/id="([^"]+)"/g, `id="${prefix}$1"`)
+    .replace(/url\(#([^)]+)\)/g, `url(#${prefix}$1)`)
+    .replace(/href="#([^"]+)"/g, `href="#${prefix}$1"`);
+}
+
+function closing() {
+  const W = 1280, top = 340, bottom = 360, H = top + bottom;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions. ${PHRASE}">
+  <title>Stack · ${PHRASE}</title>
+  <defs><clipPath id="outer"><rect width="${W}" height="${H}" rx="18"/></clipPath></defs>
+  <g clip-path="url(#outer)">
+    <rect width="${W}" height="${H}" fill="${C.bg}"/>
+    <svg width="${W}" height="${top}">${inner(stack({ globe: false }), "s-")}</svg>
+    <svg y="${top}" width="${W}" height="${bottom}">${inner(footer(), "f-")}</svg>
+  </g>
+  <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="18" fill="none" stroke="${C.line}"/>
+</svg>`;
+}
+
 const out = (name, svg) => writeFileSync(here(`../assets/${name}`), svg.replace(/\n\s*\n/g, "\n"));
 out("banner.svg", banner());
-out("stack.svg", stack());
-out("footer.svg", footer());
-console.log("ok: assets/banner.svg, assets/stack.svg, assets/footer.svg");
+out("closing.svg", closing());
+console.log("ok: assets/banner.svg, assets/closing.svg");

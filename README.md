@@ -41,10 +41,6 @@ Desenvolvedor full stack no **[Optio](https://www.optio.com.br)**, uma plataform
 
 <br>
 
-<img src="assets/stack.svg" width="100%" alt="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
-
-<br><br>
-
 <a href="https://guilherme-melo.vercel.app/#contato">
-  <img src="assets/footer.svg" width="100%" alt="Se meu trabalho fez sentido pra você, me chama.">
+  <img src="assets/closing.svg" width="100%" alt="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions. Do commit ao deploy.">
 </a>
