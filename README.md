@@ -41,22 +41,6 @@ Desenvolvedor full stack no **[Optio](https://www.optio.com.br)**, uma plataform
 
 <br>
 
-### `~/trajetória`
-
-```text
-$ git log --oneline
-* 9f2c1ab (HEAD -> main) feat(grifo): primeiro produto com IA no ar ···· set 2026
-* e18d93c feat(segmento): primeiro site no ar com domínio de verdade ··· ago 2026
-* c03fa72 (tag: v1.0.0) release: Desenvolvedor Full Stack no Optio ····· mai 2026
-* 5ad6b20 feat(quebrada-burguer): primeiras linhas de HTML, CSS e JS ··· mar 2026
-* a4c7e15 feat: Análise e Desenvolvimento de Sistemas no SENAI ········· jan 2026
-* 2e9b8f4 feat: suporte técnico na Segmento Informática ················ dez 2024
-* 61d0c3e (tag: v0.1.0) release: formado Técnico em Mecatrônica ········ dez 2024
-* 0000001 init: ETEC Jorge Street ······································ fev 2022
-```
-
-<br>
-
 <img src="assets/stack.svg" width="100%" alt="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
 
 <br><br>
