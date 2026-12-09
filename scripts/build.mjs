@@ -1,0 +1,432 @@
+// Gera as artes do README (assets/*.svg) no mesmo visual do portfólio.
+// Os textos viram <path>, então o SVG não depende de fonte instalada.
+// Uso: cd scripts && npm install && node build.mjs
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import opentype from "opentype.js";
+import * as si from "simple-icons";
+
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
+const sans = opentype.parse(readFileSync(here("./fonts/Geist-SemiBold.ttf")).buffer);
+const mono = opentype.parse(readFileSync(here("./fonts/GeistMono-Regular.ttf")).buffer);
+
+const C = {
+  bg: "#07070a",
+  surface: "#0e0e13",
+  fg: "#ededf2",
+  muted: "#8b8b99",
+  faint: "#55555f",
+  accent: "#8b7bff",
+  accent2: "#22d3ee",
+  line: "rgba(255,255,255,0.08)",
+  lineStrong: "rgba(255,255,255,0.16)",
+};
+
+/** Comandos do opentype -> atributo d (o toPathData dele gera NaN em alguns números). */
+function pathData(path) {
+  const n = (v) => +v.toFixed(2);
+  return path.commands
+    .map((c) =>
+      c.type === "Z" ? "Z"
+      : c.type === "Q" ? `Q${n(c.x1)} ${n(c.y1)} ${n(c.x)} ${n(c.y)}`
+      : c.type === "C" ? `C${n(c.x1)} ${n(c.y1)} ${n(c.x2)} ${n(c.y2)} ${n(c.x)} ${n(c.y)}`
+      : `${c.type}${n(c.x)} ${n(c.y)}`,
+    )
+    .join("");
+}
+
+/** Texto -> path. tracking em em (ex.: -0.045). anchor: start | middle | end. */
+function text(font, str, x, y, size, { tracking = 0, anchor = "start" } = {}) {
+  const scale = size / font.unitsPerEm;
+  const glyphs = font.stringToGlyphs(str);
+  const advances = glyphs.map((g, i) => {
+    const kern = i < glyphs.length - 1 ? font.getKerningValue(g, glyphs[i + 1]) || 0 : 0;
+    return (g.advanceWidth + kern) * scale + tracking * size;
+  });
+  const width = advances.reduce((a, b) => a + b, 0) - tracking * size;
+  let cx = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
+  let d = "";
+  glyphs.forEach((g, i) => {
+    d += pathData(g.getPath(cx, y, size));
+    cx += advances[i];
+  });
+  return { d, width };
+}
+
+/** Estrelas determinísticas (mesma semente = mesma capa). */
+function stars(w, h, n, seed = 7) {
+  let s = seed;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const x = (rand() * w).toFixed(1);
+    const y = (rand() * h).toFixed(1);
+    const r = (rand() < 0.85 ? 0.6 + rand() * 0.5 : 1.1 + rand() * 0.5).toFixed(2);
+    const twinkle = rand() < 0.35;
+    const dur = (3 + rand() * 5).toFixed(1);
+    const delay = (rand() * 6).toFixed(1);
+    out += twinkle
+      ? `<circle class="tw" cx="${x}" cy="${y}" r="${r}" style="animation-duration:${dur}s;animation-delay:-${delay}s"/>`
+      : `<circle cx="${x}" cy="${y}" r="${r}" opacity="${(0.12 + rand() * 0.3).toFixed(2)}"/>`;
+  }
+  return out;
+}
+
+const motionCss = `
+  .tw { animation: twinkle 5s ease-in-out infinite; }
+  @keyframes twinkle { 0%,100% { opacity:.12 } 50% { opacity:.85 } }
+  .breathe { transform-box: fill-box; transform-origin: center; animation: breathe 6s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { transform: scale(.8); opacity:.85 } 50% { transform: scale(1.14); opacity:1 } }
+  .rise { animation: rise 1.2s cubic-bezier(.22,1,.36,1) both; }
+  @keyframes rise { from { opacity:0; transform: translateY(14px) } to { opacity:1; transform:none } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }`;
+
+/** O "sol distante": ponto branco com flares em cruz e halo violeta/ciano. */
+function star(cx, cy, { halo = 220, flare = 280, spike = 60, core = 4 } = {}) {
+  return `
+  <g transform="translate(${cx} ${cy})">
+    <circle r="${halo}" fill="url(#starHalo)"/>
+    <g class="breathe">
+      <ellipse rx="${flare / 2}" ry="1.4" fill="url(#flareH)"/>
+      <ellipse rx="0.8" ry="${spike / 2}" fill="url(#flareV)"/>
+      <circle r="${core * 9}" fill="url(#coreGlowOuter)"/>
+      <circle r="${core * 3}" fill="url(#coreGlow)"/>
+      <circle r="${core}" fill="#fff"/>
+    </g>
+  </g>`;
+}
+
+const starDefs = `
+    <radialGradient id="starHalo">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".16"/>
+      <stop offset=".55" stop-color="${C.accent2}" stop-opacity=".05"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="flareH">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="${C.accent}" stop-opacity=".35"/>
+      <stop offset="1" stop-color="${C.accent}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="flareV">
+      <stop offset="0" stop-color="#fff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coreGlow">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".8"/>
+      <stop offset="1" stop-color="${C.accent}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coreGlowOuter">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".7"/>
+      <stop offset=".5" stop-color="${C.accent2}" stop-opacity=".18"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
+    </radialGradient>`;
+
+// ---------------------------------------------------------------- capa (hero)
+function banner() {
+  const W = 1280, H = 440, PAD = 72;
+  const name1 = text(sans, "Guilherme", PAD, 196, 124, { tracking: -0.045 });
+  const name2 = text(sans, "Melo.", PAD, 306, 124, { tracking: -0.045 });
+  const role = text(mono, "// Desenvolvedor Full Stack", PAD + 4, 362, 21);
+
+  // janela whoami.ts, digitando como no hero
+  const K = { kw: "#f472b6", id: C.fg, key: "#a78bfa", str: "#86efac", bool: "#fbbf24", p: C.muted };
+  const code = [
+    [[K.kw, "const "], [K.id, "guilherme"], [K.p, " = {"]],
+    [[K.key, "  role"], [K.p, ": "], [K.str, '"full stack"'], [K.p, ","]],
+    [[K.key, "  stack"], [K.p, ": ["], [K.str, '"TS"'], [K.p, ", "], [K.str, '"Next"'], [K.p, ", "], [K.str, '"Node"'], [K.p, ", "], [K.str, '"Postgres"'], [K.p, "],"]],
+    [[K.key, "  focus"], [K.p, ": ["], [K.str, '"Open Finance"'], [K.p, ", "], [K.str, '"IA"'], [K.p, "],"]],
+    [[K.key, "  shipping"], [K.p, ": "], [K.bool, "true"], [K.p, ","]],
+    [[K.p, "} "], [K.kw, "satisfies "], [K.id, "Dev"], [K.p, ";"]],
+  ];
+  const FS = 14.5, CW = FS * 0.6, LH = 27;
+  const winW = 470, winH = 252, winX = 752, winY = 74;
+  const codeX = 22, codeY = 74;
+  const CHAR_MS = 22, START = 1.4; // segundos
+  let typed = 0;
+  let lines = "", clips = "";
+  code.forEach((tokens, li) => {
+    let col = 0, g = "";
+    for (const [color, str] of tokens) {
+      const t = text(mono, str, codeX + col * CW, codeY + li * LH, FS);
+      g += `<path d="${t.d}" fill="${color}"/>`;
+      col += str.length;
+    }
+    const begin = (START + (typed * CHAR_MS) / 1000).toFixed(3);
+    const dur = ((col * CHAR_MS) / 1000).toFixed(3);
+    typed += col;
+    clips += `<clipPath id="ln${li}"><rect x="${codeX}" y="${codeY + li * LH - 18}" height="${LH}" width="0">
+        <animate attributeName="width" from="0" to="${(col * CW + 2).toFixed(1)}" begin="${begin}s" dur="${dur}s" calcMode="discrete" values="${Array.from({ length: col + 1 }, (_, i) => (i * CW).toFixed(1)).join(";")}" fill="freeze"/>
+      </rect></clipPath>`;
+    lines += `<g clip-path="url(#ln${li})">${g}</g>`;
+  });
+  const doneAt = START + (typed * CHAR_MS) / 1000;
+  const lastLine = code.length - 1;
+  const caretX = codeX + code[lastLine].reduce((n, [, s]) => n + s.length, 0) * CW + 2;
+  const fileName = text(mono, "whoami.ts", 74, 27, 11.5);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Guilherme Melo — Desenvolvedor Full Stack">
+  <title>Guilherme Melo — Desenvolvedor Full Stack</title>
+  <style>${motionCss}
+    .caret { animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0 } }
+    .float { animation: float 7s ease-in-out infinite; }
+    @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+  </style>
+  <defs>${starDefs}
+    <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
+    <linearGradient id="nameGrad" gradientUnits="userSpaceOnUse" x1="${PAD}" y1="0" x2="${PAD + name2.width}" y2="0">
+      <stop offset=".2" stop-color="${C.fg}"/>
+      <stop offset=".6" stop-color="${C.accent}"/>
+      <stop offset="1" stop-color="${C.accent2}"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".13"/>
+      <stop offset="1" stop-color="${C.accent}" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fadeDown" x1="0" y1="0" x2="0" y2="1">
+      <stop offset=".6" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="starMask"><rect width="${W}" height="${H}" fill="url(#fadeDown)"/></mask>
+    ${clips}
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="${W}" height="${H}" fill="${C.bg}"/>
+    <g fill="#fff" mask="url(#starMask)">${stars(W, H, 110)}</g>
+    <ellipse cx="420" cy="200" rx="520" ry="300" fill="url(#glow)"/>
+    ${star(1086, 372)}
+
+    <g class="rise">
+      <path d="${name1.d}" fill="${C.fg}"/>
+      <path d="${name2.d}" fill="url(#nameGrad)"/>
+    </g>
+    <g class="rise" style="animation-delay:.5s">
+      <path d="${role.d}" fill="${C.accent}"/>
+    </g>
+
+    <g class="rise" style="animation-delay:.9s">
+      <g transform="translate(${winX} ${winY}) rotate(2 ${winW / 2} ${winH / 2})">
+        <g class="float">
+          <ellipse cx="${winW / 2}" cy="${winH / 2 + 30}" rx="${winW * 0.62}" ry="${winH * 0.62}" fill="url(#glow)"/>
+          <rect width="${winW}" height="${winH}" rx="12" fill="${C.surface}" fill-opacity=".92" stroke="${C.lineStrong}"/>
+          <line x1="0" y1="40" x2="${winW}" y2="40" stroke="${C.line}"/>
+          <circle cx="20" cy="20" r="5" fill="#ff5f57" fill-opacity=".8"/>
+          <circle cx="38" cy="20" r="5" fill="#febc2e" fill-opacity=".8"/>
+          <circle cx="56" cy="20" r="5" fill="#28c840" fill-opacity=".8"/>
+          <path d="${fileName.d}" fill="${C.muted}"/>
+          ${lines}
+          <rect class="caret" x="${codeX}" y="${codeY - 14}" width="7.5" height="17" fill="${C.accent}">
+            <set attributeName="x" to="${caretX.toFixed(1)}" begin="${doneAt.toFixed(2)}s" fill="freeze"/>
+            <set attributeName="y" to="${codeY + lastLine * LH - 14}" begin="${doneAt.toFixed(2)}s" fill="freeze"/>
+          </rect>
+        </g>
+      </g>
+    </g>
+  </g>
+  <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="18" fill="none" stroke="${C.line}"/>
+</svg>`;
+}
+
+// ---------------------------------------------------------- stack em órbita
+function stack() {
+  const W = 1280, H = 340;
+  const cx = W / 2, cy = 520; // centro abaixo da arte: só os topos dos anéis aparecem
+  const rings = [
+    { rx: 300, ry: 330, color: C.accent, items: [["TypeScript", -200], ["React", -70], ["Next.js", 70], ["Node.js", 200]] },
+    { rx: 520, ry: 400, color: C.accent2, items: [["PostgreSQL", -380], ["Drizzle", -140], ["Supabase", 140], ["React Native", 380]] },
+    { rx: 740, ry: 470, color: "#a78bfa", items: [["AI SDK", -560], ["Tailwind", -240], ["Turborepo", 240], ["GitHub Actions", 560]] },
+  ];
+  const icon = {
+    TypeScript: si.siTypescript, React: si.siReact, "Next.js": si.siNextdotjs, "Node.js": si.siNodedotjs,
+    PostgreSQL: si.siPostgresql, Drizzle: si.siDrizzle, Supabase: si.siSupabase, "React Native": si.siExpo,
+    "AI SDK": si.siVercel, Tailwind: si.siTailwindcss, Turborepo: si.siTurborepo, "GitHub Actions": si.siGithubactions,
+  };
+  // ícones muito escuros somem no fundo: clareia
+  const tint = (hex) => {
+    const n = parseInt(hex, 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return 0.299 * r + 0.587 * g + 0.114 * b < 90 ? C.fg : `#${hex}`;
+  };
+
+  let arcs = "", icons = "", comets = "";
+  const label = (s, x, y) => text(mono, s, x, y, 14, { anchor: "middle" }).d;
+  rings.forEach((ring, ri) => {
+    const arc = `M ${cx - ring.rx} ${cy} A ${ring.rx} ${ring.ry} 0 0 1 ${cx + ring.rx} ${cy}`;
+    arcs += `<path id="ring${ri}" d="${arc}" fill="none" stroke="url(#ringGrad)" stroke-width="1"/>`;
+    ring.items.forEach(([name, dx], ii) => {
+      const x = cx + dx;
+      const y = cy - ring.ry * Math.sqrt(1 - (dx / ring.rx) ** 2);
+      const ic = icon[name];
+      const S = 28;
+      // acende quando o cometa do anel passa (esquerda -> direita)
+      const t = ri * 6 + 0.6 + ((dx + ring.rx) / (2 * ring.rx)) * 5.4;
+      icons += `
+      <g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
+        <circle r="28" fill="${C.bg}" stroke="${C.lineStrong}"/>
+        <g transform="translate(${-S / 2} ${-S / 2}) scale(${S / 24})">
+          <path d="${ic.path}" fill="${C.faint}"/>
+          <path d="${ic.path}" fill="${tint(ic.hex)}" class="lit" style="animation-delay:${(t - 0.6).toFixed(2)}s"/>
+        </g>
+        <path d="${label(name, 0, 50)}" fill="${C.muted}"/>
+      </g>`;
+    });
+    comets += `
+      <g opacity="0">
+        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.03;.3;.33;1" dur="18s" begin="${ri * 6}s" repeatCount="indefinite"/>
+        <circle r="16" fill="url(#cometGlow${ri})"/>
+        <circle r="2.6" fill="#fff"/>
+        <animateMotion dur="18s" begin="${ri * 6}s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.33;1" calcMode="linear"><mpath href="#ring${ri}"/></animateMotion>
+      </g>`;
+  });
+  const cometDefs = rings
+    .map(
+      (r, i) => `<radialGradient id="cometGlow${i}"><stop offset="0" stop-color="${r.color}" stop-opacity=".9"/><stop offset="1" stop-color="${r.color}" stop-opacity="0"/></radialGradient>`,
+    )
+    .join("");
+  const title = text(mono, "~/stack", 40, 46, 16);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
+  <title>Stack</title>
+  <style>${motionCss}
+    .lit { opacity: 0; animation: lit 18s ease-in-out infinite; }
+    @keyframes lit { 0% { opacity: 0 } 4% { opacity: 1 } 22% { opacity: 1 } 34% { opacity: 0 } 100% { opacity: 0 } }
+  </style>
+  <defs>
+    <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
+    <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="globe" cx=".5" cy="0" r=".6">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".35"/>
+      <stop offset=".5" stop-color="${C.accent2}" stop-opacity=".08"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
+    </radialGradient>
+    ${cometDefs}
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="${W}" height="${H}" fill="${C.bg}"/>
+    <g fill="#fff">${stars(W, H, 60, 23)}</g>
+    <ellipse cx="${cx}" cy="${H + 30}" rx="520" ry="130" fill="url(#globe)" opacity=".7"/>
+    ${arcs}
+    ${comets}
+    ${icons}
+    <path d="${title.d}" fill="${C.faint}"/>
+  </g>
+  <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="18" fill="none" stroke="${C.line}"/>
+</svg>`;
+}
+
+// ------------------------------------------------------ rodapé (horizonte)
+function footer() {
+  const W = 1280, H = 360;
+  const R = 1500, cx = W / 2, rimY = 250, cy = rimY + R;
+  const sunDx = W * 0.18; // onde o sol descansa, como no site
+  const sunAt = (dx) => [cx + dx, cy - Math.sqrt(R * R - dx * dx)];
+  const [sx, sy] = sunAt(sunDx);
+  // arco por onde o sol passeia (vai e volta devagar)
+  const span = W * 0.3;
+  const [ax, ay] = sunAt(-span);
+  const [bx, by] = sunAt(span);
+  const sunPath = `M ${(ax - sx).toFixed(1)} ${(ay - sy).toFixed(1)} A ${R} ${R} 0 0 1 ${(bx - sx).toFixed(1)} ${(by - sy).toFixed(1)}`;
+  const restPoint = (sunDx + span) / (2 * span); // fração do arco onde o sol descansa
+
+  const head = text(sans, "Se meu trabalho fez sentido pra você,", cx, 104, 40, { tracking: -0.03, anchor: "middle" });
+  const head2 = text(sans, "me chama.", cx, 152, 40, { tracking: -0.03, anchor: "middle" });
+
+  // lua pequena, iluminada pelo sol
+  const mx = cx + W * 0.3, my = 64;
+  const motion = `<animateMotion dur="40s" repeatCount="indefinite" path="${sunPath}" keyPoints="${restPoint.toFixed(3)};1;0;${restPoint.toFixed(3)}" keyTimes="0;.3;.8;1" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1"/>`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Se meu trabalho fez sentido pra você, me chama.">
+  <title>Se meu trabalho fez sentido pra você, me chama.</title>
+  <style>${motionCss}</style>
+  <defs>${starDefs}
+    <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
+    <clipPath id="planetClip"><circle cx="${cx}" cy="${cy}" r="${R}"/></clipPath>
+    <radialGradient id="body" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${rimY}" r="${W * 0.7}">
+      <stop offset="0" stop-color="#1b1634"/>
+      <stop offset=".25" stop-color="#0d0b17"/>
+      <stop offset=".7" stop-color="${C.bg}"/>
+    </radialGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="0">
+      <stop offset=".12" stop-color="${C.accent}" stop-opacity="0"/>
+      <stop offset=".36" stop-color="${C.accent}"/>
+      <stop offset=".5" stop-color="#f4f2ff"/>
+      <stop offset=".64" stop-color="${C.accent2}"/>
+      <stop offset=".88" stop-color="${C.accent2}" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="atmo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="0">
+      <stop offset=".05" stop-color="${C.accent}" stop-opacity="0"/>
+      <stop offset=".35" stop-color="${C.accent}" stop-opacity=".45"/>
+      <stop offset=".65" stop-color="${C.accent2}" stop-opacity=".4"/>
+      <stop offset=".95" stop-color="${C.accent2}" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="spill">
+      <stop offset="0" stop-color="rgb(150,140,255)" stop-opacity=".34"/>
+      <stop offset=".45" stop-color="${C.accent2}" stop-opacity=".1"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${rimY + 40}" r="${W * 0.55}" gradientTransform="translate(0 ${rimY + 40}) scale(1 .35) translate(0 ${-(rimY + 40)})">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".28"/>
+      <stop offset=".5" stop-color="${C.accent2}" stop-opacity=".06"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moon" cx=".7" cy=".75" r=".9">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".14" stop-color="#d9d6f5"/>
+      <stop offset=".34" stop-color="#8f88c6"/>
+      <stop offset=".56" stop-color="#3a3560"/>
+      <stop offset=".78" stop-color="#14121e"/>
+    </radialGradient>
+    <filter id="blur6" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <linearGradient id="skyFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset=".7" stop-color="#fff" stop-opacity=".4"/>
+    </linearGradient>
+    <mask id="skyMask"><rect width="${W}" height="${rimY}" fill="url(#skyFade)"/></mask>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="${W}" height="${H}" fill="${C.bg}"/>
+    <g fill="#fff" mask="url(#skyMask)">${stars(W, rimY, 70, 41)}</g>
+    <rect width="${W}" height="${H}" fill="url(#haze)"/>
+
+    <circle cx="${mx}" cy="${my}" r="15" fill="url(#moon)"/>
+
+    <g class="rise">
+      <path d="${head.d}" fill="${C.fg}"/>
+      <path d="${head2.d}" fill="${C.fg}"/>
+    </g>
+
+    <!-- atmosfera, corpo e luz do sol na superfície -->
+    <circle cx="${cx}" cy="${cy}" r="${R + 6}" fill="none" stroke="url(#atmo)" stroke-width="14" filter="url(#blur6)"/>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#body)"/>
+    <g clip-path="url(#planetClip)">
+      <g transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)})">
+        <g>${motion}
+          <ellipse rx="560" ry="260" fill="url(#spill)"/>
+          <ellipse rx="340" ry="80" fill="url(#coreGlowOuter)" opacity=".35"/>
+        </g>
+      </g>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="url(#rim)" stroke-width="1.6"/>
+
+    <!-- o sol, o mesmo da capa, andando pela borda -->
+    <g transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)})">
+      <g>${motion}
+        ${star(0, 0, { halo: 260, flare: 420, spike: 80, core: 5 })}
+      </g>
+    </g>
+  </g>
+  <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="18" fill="none" stroke="${C.line}"/>
+</svg>`;
+}
+
+const out = (name, svg) => writeFileSync(here(`../assets/${name}`), svg.replace(/\n\s*\n/g, "\n"));
+out("banner.svg", banner());
+out("stack.svg", stack());
+out("footer.svg", footer());
+console.log("ok: assets/banner.svg, assets/stack.svg, assets/footer.svg");
