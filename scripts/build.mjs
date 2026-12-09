@@ -230,13 +230,48 @@ function banner() {
 }
 
 // ---------------------------------------------------------- stack em órbita
-// Ritmo da órbita: um cometa por anel, um depois do outro.
-const CYCLE = 7.5; // s, volta completa pelos 3 anéis
-const SLOT = 2.5; // s entre o início de um anel e o do próximo
-const TRAVEL = 1.8; // s que o cometa leva pra cruzar o anel
-const LEAD = 0.12, HOLD = 0.5, FADE = 0.6; // s: o ícone acende, segura e apaga
+// Ritmo da órbita, como no portfólio: um cometa por anel, um anel por vez.
+const SWEEP = 3.2; // s que o cometa leva pra cruzar a parte visível do anel
+const REST = 0.6; // s de pausa antes do próximo anel
+const CYCLE = 3 * (SWEEP + REST); // s, volta completa pelos 3 anéis
+const RISE = 0.12; // s que o ícone leva pra acender quando o cometa chega
+const AFTERGLOW = 1.1; // s: o brilho que fica apaga em exponencial, como no site
+const EASE = [0.33, 0, 0.67, 1]; // cubic-bezier ~ smoothstep: acelera e freia
 const f = (v) => v.toFixed(4);
-const pct = (sec) => `${((sec / CYCLE) * 100).toFixed(2)}%`;
+
+/**
+ * Brilho do ícone (SMIL, no mesmo relógio do cometa): acende quando o cometa chega
+ * e apaga em exponencial, como no site.
+ */
+function litAnim(begin) {
+  const ks = [0, 0.3, 0.7, 1.2, 2, 3];
+  const values = [0, ...ks.map((k) => Math.exp(-k / AFTERGLOW).toFixed(3)), 0, 0];
+  const times = [0, ...ks.map((k) => f((RISE + k) / CYCLE)), f((RISE + 3.6) / CYCLE), 1];
+  return `<animate attributeName="opacity" values="${values.join(";")}" keyTimes="${times.join(";")}" dur="${CYCLE}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite"/>`;
+}
+
+/** Ponto da curva de easing no parâmetro s. */
+const bez = (s, p1, p2) => 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2 + s ** 3;
+/** Tempo (0–1) em que o easing chega no progresso p (0–1). */
+function timeAt(p) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (bez(mid, EASE[1], EASE[3]) < p) lo = mid;
+    else hi = mid;
+  }
+  return bez(lo, EASE[0], EASE[2]);
+}
+/** Progresso (0–1) do easing no tempo u (0–1). */
+function progressAt(u) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (bez(mid, EASE[0], EASE[2]) < u) lo = mid;
+    else hi = mid;
+  }
+  return bez(lo, EASE[1], EASE[3]);
+}
 
 /** Fração do comprimento do arco (da esquerda pro topo e à direita) até o ponto em x = cx + dx. */
 function arcFraction(ring, dx) {
@@ -278,6 +313,9 @@ function stack({ globe = true } = {}) {
   const label = (s, x, y) => text(mono, s, x, y, 14, { anchor: "middle" }).d;
   rings.forEach((ring, ri) => {
     const arc = `M ${cx - ring.rx} ${cy} A ${ring.rx} ${ring.ry} 0 0 1 ${cx + ring.rx} ${cy}`;
+    // o cometa só percorre o trecho visível do anel (entra e sai pela borda de baixo)
+    const edge = ring.rx * Math.sqrt(Math.max(0, 1 - ((cy - H - 12) / ring.ry) ** 2));
+    const from = arcFraction(ring, -edge), to = 1 - from;
     arcs += `<path id="ring${ri}" d="${arc}" fill="none" stroke="url(#ringGrad)" stroke-width="1"/>`;
     ring.items.forEach(([name, dx], ii) => {
       const x = cx + dx;
@@ -285,28 +323,37 @@ function stack({ globe = true } = {}) {
       const ic = icon[name];
       const S = 28;
       // acende no instante em que o cometa do anel passa pelo ícone
-      const t = ri * SLOT + arcFraction(ring, dx) * TRAVEL;
+      const p = (arcFraction(ring, dx) - from) / (to - from);
+      const t = ri * (SWEEP + REST) + timeAt(p) * SWEEP;
       icons += `
       <g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
         <circle r="28" fill="${C.bg}" stroke="${C.lineStrong}"/>
         <g transform="translate(${-S / 2} ${-S / 2}) scale(${S / 24})">
           <path d="${ic.path}" fill="${C.faint}"/>
-          <path d="${ic.path}" fill="${tint(ic.hex)}" class="lit" style="animation-delay:${(t - LEAD).toFixed(2)}s"/>
+          <path d="${ic.path}" fill="${tint(ic.hex)}" opacity="0">${litAnim(t - RISE)}</path>
         </g>
         <path d="${label(name, 0, 50)}" fill="${C.muted}"/>
       </g>`;
     });
+    const begin = ri * (SWEEP + REST);
+    // brilho do cometa = sen(progresso·π), como no site
+    const N = 12;
+    const fade = Array.from({ length: N + 1 }, (_, i) => Math.sin(progressAt(i / N) * Math.PI).toFixed(3));
+    const fadeTimes = Array.from({ length: N + 1 }, (_, i) => f(((i / N) * SWEEP) / CYCLE));
     comets += `
       <g opacity="0">
-        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;${f(0.15 / CYCLE)};${f((TRAVEL - 0.15) / CYCLE)};${f(TRAVEL / CYCLE)};1" dur="${CYCLE}s" begin="${ri * SLOT}s" repeatCount="indefinite"/>
-        <circle r="16" fill="url(#cometGlow${ri})"/>
-        <circle r="2.6" fill="#fff"/>
-        <animateMotion dur="${CYCLE}s" begin="${ri * SLOT}s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;${f(TRAVEL / CYCLE)};1" calcMode="linear"><mpath href="#ring${ri}"/></animateMotion>
+        <animate attributeName="opacity" values="${fade.join(";")};0" keyTimes="${fadeTimes.join(";")};1" dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite"/>
+        <rect x="-110" y="-1" width="110" height="2" rx="1" fill="url(#cometTail${ri})"/>
+        <circle r="14" fill="url(#cometGlow${ri})"/>
+        <circle r="2.8" fill="#fff"/>
+        <animateMotion dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="${f(from)};${f(to)};${f(to)}" keyTimes="0;${f(SWEEP / CYCLE)};1" keySplines="${EASE.join(" ")};0 0 1 1"><mpath href="#ring${ri}"/></animateMotion>
       </g>`;
   });
   const cometDefs = rings
     .map(
-      (r, i) => `<radialGradient id="cometGlow${i}"><stop offset="0" stop-color="${r.color}" stop-opacity=".9"/><stop offset="1" stop-color="${r.color}" stop-opacity="0"/></radialGradient>`,
+      (r, i) =>
+        `<radialGradient id="cometGlow${i}"><stop offset="0" stop-color="${r.color}" stop-opacity=".9"/><stop offset="1" stop-color="${r.color}" stop-opacity="0"/></radialGradient>` +
+        `<linearGradient id="cometTail${i}"><stop offset="0" stop-color="${r.color}" stop-opacity="0"/><stop offset="1" stop-color="${r.color}"/></linearGradient>`,
     )
     .join("");
   const title = text(mono, "~/stack", 40, 46, 16);
@@ -314,8 +361,6 @@ function stack({ globe = true } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
   <title>Stack</title>
   <style>${motionCss}
-    .lit { opacity: 0; animation: lit ${CYCLE}s ease-in-out infinite; }
-    @keyframes lit { 0% { opacity: 0 } ${pct(LEAD)} { opacity: 1 } ${pct(LEAD + HOLD)} { opacity: 1 } ${pct(LEAD + HOLD + FADE)} { opacity: 0 } 100% { opacity: 0 } }
   </style>
   <defs>
     <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
