@@ -294,9 +294,9 @@ function stack({ globe = true } = {}) {
   const W = 1280, H = 340;
   const cx = W / 2, cy = 520; // centro abaixo da arte: só os topos dos anéis aparecem
   const rings = [
-    { rx: 300, ry: 330, color: C.accent, items: [["TypeScript", -200], ["React", -70], ["Next.js", 70], ["Node.js", 200]] },
-    { rx: 520, ry: 400, color: C.accent2, items: [["PostgreSQL", -380], ["Drizzle", -140], ["Supabase", 140], ["React Native", 380]] },
-    { rx: 740, ry: 470, color: "#a78bfa", items: [["AI SDK", -560], ["Tailwind", -240], ["Turborepo", 240], ["GitHub Actions", 560]] },
+    { rx: 300, ry: 330, color: "#8b7bff", reverse: false, items: [["TypeScript", -200], ["React", -70], ["Next.js", 70], ["Node.js", 200]] },
+    { rx: 520, ry: 400, color: "#22d3ee", reverse: true, items: [["PostgreSQL", -380], ["Drizzle", -140], ["Supabase", 140], ["React Native", 380]] },
+    { rx: 740, ry: 470, color: "#f472b6", reverse: false, items: [["AI SDK", -560], ["Tailwind", -240], ["Turborepo", 240], ["GitHub Actions", 560]] },
   ];
   const icon = {
     TypeScript: si.siTypescript, React: si.siReact, "Next.js": si.siNextdotjs, "Node.js": si.siNodedotjs,
@@ -323,7 +323,8 @@ function stack({ globe = true } = {}) {
       const ic = icon[name];
       const S = 28;
       // acende no instante em que o cometa do anel passa pelo ícone
-      const p = (arcFraction(ring, dx) - from) / (to - from);
+      const along = (arcFraction(ring, dx) - from) / (to - from);
+      const p = ring.reverse ? 1 - along : along;
       const t = ri * (SWEEP + REST) + timeAt(p) * SWEEP;
       icons += `
       <g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
@@ -340,22 +341,29 @@ function stack({ globe = true } = {}) {
     const N = 12;
     const fade = Array.from({ length: N + 1 }, (_, i) => Math.sin(progressAt(i / N) * Math.PI).toFixed(3));
     const fadeTimes = Array.from({ length: N + 1 }, (_, i) => f(((i / N) * SWEEP) / CYCLE));
+    // rastro: um arco curto atrás da cabeça, no sentido do movimento (rotate="auto"),
+    // curvado pro centro do anel e com degradê do transparente até a cor, como no site
+    const TAIL = 110;
+    const R = Math.sqrt(ring.rx * ring.ry);
+    // rotate="auto" segue a direção do traçado do anel (esquerda -> direita), não a do movimento:
+    // no anel que corre ao contrário, "atrás" fica do lado +x
+    const back = ring.reverse ? 1 : -1;
+    const tx = back * R * Math.sin(TAIL / R), ty = R * (1 - Math.cos(TAIL / R));
+    const keyPoints = ring.reverse ? `${f(to)};${f(from)};${f(from)}` : `${f(from)};${f(to)};${f(to)}`;
     comets += `
+      <linearGradient id="cometTail${ri}" gradientUnits="userSpaceOnUse" x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="0" y2="0">
+        <stop offset="0" stop-color="${ring.color}" stop-opacity="0"/><stop offset="1" stop-color="${ring.color}"/>
+      </linearGradient>
       <g opacity="0">
         <animate attributeName="opacity" values="${fade.join(";")};0" keyTimes="${fadeTimes.join(";")};1" dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite"/>
-        <rect x="-110" y="-1" width="110" height="2" rx="1" fill="url(#cometTail${ri})"/>
-        <circle r="14" fill="url(#cometGlow${ri})"/>
-        <circle r="2.8" fill="#fff"/>
-        <animateMotion dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="${f(from)};${f(to)};${f(to)}" keyTimes="0;${f(SWEEP / CYCLE)};1" keySplines="${EASE.join(" ")};0 0 1 1"><mpath href="#ring${ri}"/></animateMotion>
+        <path d="M ${tx.toFixed(1)} ${ty.toFixed(1)} A ${R.toFixed(0)} ${R.toFixed(0)} 0 0 ${ring.reverse ? 0 : 1} 0 0" fill="none" stroke="url(#cometTail${ri})" stroke-width="1.5" stroke-linecap="round"/>
+        <circle r="4" fill="${ring.color}" filter="url(#cometBlur)"/>
+        <circle r="3" fill="${ring.color}"/>
+        <animateMotion dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="${keyPoints}" keyTimes="0;${f(SWEEP / CYCLE)};1" keySplines="${EASE.join(" ")};0 0 1 1"><mpath href="#ring${ri}"/></animateMotion>
       </g>`;
   });
-  const cometDefs = rings
-    .map(
-      (r, i) =>
-        `<radialGradient id="cometGlow${i}"><stop offset="0" stop-color="${r.color}" stop-opacity=".9"/><stop offset="1" stop-color="${r.color}" stop-opacity="0"/></radialGradient>` +
-        `<linearGradient id="cometTail${i}"><stop offset="0" stop-color="${r.color}" stop-opacity="0"/><stop offset="1" stop-color="${r.color}"/></linearGradient>`,
-    )
-    .join("");
+  // brilho da cabeça: box-shadow 0 0 10px 2px da cor do anel
+  const cometDefs = `<filter id="cometBlur" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="5"/></filter>`;
   const title = text(mono, "~/stack", 40, 46, 16);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
