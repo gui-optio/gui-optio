@@ -230,6 +230,31 @@ function banner() {
 }
 
 // ---------------------------------------------------------- stack em órbita
+// Ritmo da órbita: um cometa por anel, um depois do outro.
+const CYCLE = 7.5; // s, volta completa pelos 3 anéis
+const SLOT = 2.5; // s entre o início de um anel e o do próximo
+const TRAVEL = 1.8; // s que o cometa leva pra cruzar o anel
+const LEAD = 0.12, HOLD = 0.5, FADE = 0.6; // s: o ícone acende, segura e apaga
+const f = (v) => v.toFixed(4);
+const pct = (sec) => `${((sec / CYCLE) * 100).toFixed(2)}%`;
+
+/** Fração do comprimento do arco (da esquerda pro topo e à direita) até o ponto em x = cx + dx. */
+function arcFraction(ring, dx) {
+  const N = 2000;
+  const pt = (i) => {
+    const a = Math.PI - (i / N) * Math.PI;
+    return [ring.rx * Math.cos(a), -ring.ry * Math.sin(a)];
+  };
+  let total = 0, upTo = 0, prev = pt(0);
+  for (let i = 1; i <= N; i++) {
+    const p = pt(i);
+    total += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+    if (p[0] <= dx) upTo = total;
+    prev = p;
+  }
+  return upTo / total;
+}
+
 function stack({ globe = true } = {}) {
   const W = 1280, H = 340;
   const cx = W / 2, cy = 520; // centro abaixo da arte: só os topos dos anéis aparecem
@@ -259,24 +284,24 @@ function stack({ globe = true } = {}) {
       const y = cy - ring.ry * Math.sqrt(1 - (dx / ring.rx) ** 2);
       const ic = icon[name];
       const S = 28;
-      // acende quando o cometa do anel passa (esquerda -> direita)
-      const t = ri * 6 + 0.6 + ((dx + ring.rx) / (2 * ring.rx)) * 5.4;
+      // acende no instante em que o cometa do anel passa pelo ícone
+      const t = ri * SLOT + arcFraction(ring, dx) * TRAVEL;
       icons += `
       <g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
         <circle r="28" fill="${C.bg}" stroke="${C.lineStrong}"/>
         <g transform="translate(${-S / 2} ${-S / 2}) scale(${S / 24})">
           <path d="${ic.path}" fill="${C.faint}"/>
-          <path d="${ic.path}" fill="${tint(ic.hex)}" class="lit" style="animation-delay:${(t - 0.6).toFixed(2)}s"/>
+          <path d="${ic.path}" fill="${tint(ic.hex)}" class="lit" style="animation-delay:${(t - LEAD).toFixed(2)}s"/>
         </g>
         <path d="${label(name, 0, 50)}" fill="${C.muted}"/>
       </g>`;
     });
     comets += `
       <g opacity="0">
-        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.03;.3;.33;1" dur="18s" begin="${ri * 6}s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;${f(0.15 / CYCLE)};${f((TRAVEL - 0.15) / CYCLE)};${f(TRAVEL / CYCLE)};1" dur="${CYCLE}s" begin="${ri * SLOT}s" repeatCount="indefinite"/>
         <circle r="16" fill="url(#cometGlow${ri})"/>
         <circle r="2.6" fill="#fff"/>
-        <animateMotion dur="18s" begin="${ri * 6}s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.33;1" calcMode="linear"><mpath href="#ring${ri}"/></animateMotion>
+        <animateMotion dur="${CYCLE}s" begin="${ri * SLOT}s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;${f(TRAVEL / CYCLE)};1" calcMode="linear"><mpath href="#ring${ri}"/></animateMotion>
       </g>`;
   });
   const cometDefs = rings
@@ -289,8 +314,8 @@ function stack({ globe = true } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
   <title>Stack</title>
   <style>${motionCss}
-    .lit { opacity: 0; animation: lit 18s ease-in-out infinite; }
-    @keyframes lit { 0% { opacity: 0 } 4% { opacity: 1 } 22% { opacity: 1 } 34% { opacity: 0 } 100% { opacity: 0 } }
+    .lit { opacity: 0; animation: lit ${CYCLE}s ease-in-out infinite; }
+    @keyframes lit { 0% { opacity: 0 } ${pct(LEAD)} { opacity: 1 } ${pct(LEAD + HOLD)} { opacity: 1 } ${pct(LEAD + HOLD + FADE)} { opacity: 0 } 100% { opacity: 0 } }
   </style>
   <defs>
     <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
