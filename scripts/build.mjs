@@ -277,6 +277,17 @@ function timeAt(p) {
   }
   return bez(lo, EASE[0], EASE[2]);
 }
+/** Progresso (0–1) de um cubic-bezier qualquer no tempo u (0–1). */
+function ease(u, [x1, y1, x2, y2]) {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (bez(mid, x1, x2) < u) lo = mid;
+    else hi = mid;
+  }
+  return bez(lo, y1, y2);
+}
+
 /** Progresso (0–1) do easing no tempo u (0–1). */
 function progressAt(u) {
   let lo = 0, hi = 1;
@@ -372,13 +383,18 @@ function stack({ globe = true } = {}) {
       <g opacity="0">
         <animate attributeName="opacity" values="${fade.join(";")};0" keyTimes="${fadeTimes.join(";")};1" dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite"/>
         <path d="M ${tx.toFixed(1)} ${ty.toFixed(1)} A ${R.toFixed(0)} ${R.toFixed(0)} 0 0 ${ring.reverse ? 0 : 1} 0 0" fill="none" stroke="url(#cometTail${ri})" stroke-width="1.5" stroke-linecap="round"/>
-        <circle r="4" fill="${ring.color}" filter="url(#cometBlur)"/>
+        <circle r="13" fill="url(#cometGlow${ri})"/>
         <circle r="3" fill="${ring.color}"/>
         <animateMotion dur="${CYCLE}s" begin="${begin}s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="${keyPoints}" keyTimes="0;${f(SWEEP / CYCLE)};1" keySplines="${EASE.join(" ")};0 0 1 1"><mpath href="#ring${ri}"/></animateMotion>
       </g>`;
   });
   // brilho da cabeça: box-shadow 0 0 10px 2px da cor do anel
-  const cometDefs = `<filter id="cometBlur" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="5"/></filter>`;
+  const cometDefs = rings
+    .map(
+      (r, i) =>
+        `<radialGradient id="cometGlow${i}"><stop offset=".2" stop-color="${r.color}" stop-opacity=".85"/><stop offset=".5" stop-color="${r.color}" stop-opacity=".3"/><stop offset="1" stop-color="${r.color}" stop-opacity="0"/></radialGradient>`,
+    )
+    .join("");
   const title = text(mono, "~/stack", 40, 46, 16);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stack: TypeScript, React, Next.js, Node.js, PostgreSQL, Drizzle, Supabase, React Native, AI SDK, Tailwind, Turborepo, GitHub Actions">
@@ -434,13 +450,62 @@ function footer() {
 
   const head = text(sans, PHRASE, cx, 140, 52, { tracking: -0.035, anchor: "middle" });
 
-  // lua pequena, iluminada pelo sol
-  const mx = cx + W * 0.3, my = 64;
-  const motion = `<animateMotion dur="40s" repeatCount="indefinite" path="${sunPath}" keyPoints="${restPoint.toFixed(3)};1;0;${restPoint.toFixed(3)}" keyTimes="0;.3;.8;1" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1"/>`;
+  // O sol vai e volta pela borda em velocidade constante (tempo proporcional à distância).
+  const SUN_DUR = 36;
+  const KP = [restPoint, 1, 0, restPoint];
+  const dist = [1 - restPoint, 1, restPoint];
+  const KT = [0, dist[0] / 2, (dist[0] + dist[1]) / 2, 1];
+  const SPLINE = [0.45, 0, 0.55, 1];
+  const motion = `<animateMotion dur="${SUN_DUR}s" repeatCount="indefinite" path="${sunPath}" keyPoints="${KP.map(f).join(";")}" keyTimes="${KT.map(f).join(";")}" calcMode="spline" keySplines="${Array(3).fill(SPLINE.join(" ")).join(";")}"/>`;
+  const phiMax = Math.asin(span / R);
+  const sunPos = (u) => {
+    const i = Math.min(2, KT.findLastIndex((k) => k <= u));
+    const q = KP[i] + (KP[i + 1] - KP[i]) * ease((u - KT[i]) / (KT[i + 1] - KT[i]), SPLINE);
+    const phi = -phiMax + q * 2 * phiMax;
+    return [cx + R * Math.sin(phi), cy - R * Math.cos(phi)];
+  };
+
+  // Lua pequena no céu, iluminada pelo mesmo sol: o lado claro e o brilho seguem ele, como no site.
+  const mx = cx + W * 0.3, my = 64, MR = 15;
+  const N = 72;
+  const light = Array.from({ length: N + 1 }, (_, i) => {
+    const [x, y] = sunPos(i / N);
+    const dx = x - mx, dy = y - my, len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  });
+  const moonTimes = light.map((_, i) => f(i / N)).join(";");
+  const track = (attr, fn) =>
+    `<animate attributeName="${attr}" values="${light.map(fn).join(";")}" keyTimes="${moonTimes}" dur="${SUN_DUR}s" repeatCount="indefinite"/>`;
+  const pctOf = (v) => `${(50 + v * 50).toFixed(1)}%`;
+  const moonLit = `
+    <radialGradient id="moon" cx="50%" cy="50%" fx="50%" fy="50%" r="90%">
+      ${track("cx", ([ux]) => pctOf(ux))}${track("fx", ([ux]) => pctOf(ux))}
+      ${track("cy", ([, uy]) => pctOf(uy))}${track("fy", ([, uy]) => pctOf(uy))}
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".14" stop-color="#d9d6f5"/>
+      <stop offset=".34" stop-color="#8f88c6"/>
+      <stop offset=".56" stop-color="#3a3560"/>
+      <stop offset=".78" stop-color="#14121e"/>
+    </radialGradient>`;
+  const moon = `
+    <g class="moonfloat">
+      <circle r="${MR + 12}" fill="url(#moonGlow)" opacity=".8">
+        ${track("cx", ([ux]) => (mx + ux * 6).toFixed(1))}${track("cy", ([, uy]) => (my + uy * 6).toFixed(1))}
+      </circle>
+      <circle cx="${mx}" cy="${my}" r="${MR}" fill="url(#moon)"/>
+      <g opacity=".22">
+        <circle cx="${mx - 4}" cy="${my - 3}" r="2.2" fill="#000"/>
+        <circle cx="${mx + 4}" cy="${my + 4}" r="2.8" fill="#000"/>
+        <circle cx="${mx + 5}" cy="${my - 5}" r="1.4" fill="#000"/>
+      </g>
+    </g>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${PHRASE}">
   <title>${PHRASE}</title>
-  <style>${motionCss}</style>
+  <style>${motionCss}
+    .moonfloat { animation: moonfloat 12s ease-in-out infinite; }
+    @keyframes moonfloat { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+  </style>
   <defs>${starDefs}
     <clipPath id="frame"><rect width="${W}" height="${H}" rx="18"/></clipPath>
     <clipPath id="planetClip"><circle cx="${cx}" cy="${cy}" r="${R}"/></clipPath>
@@ -472,18 +537,24 @@ function footer() {
       <stop offset=".5" stop-color="${C.accent2}" stop-opacity=".06"/>
       <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="moon" cx=".7" cy=".75" r=".9">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset=".14" stop-color="#d9d6f5"/>
-      <stop offset=".34" stop-color="#8f88c6"/>
-      <stop offset=".56" stop-color="#3a3560"/>
-      <stop offset=".78" stop-color="#14121e"/>
+    ${moonLit}
+    <radialGradient id="moonGlow">
+      <stop offset=".4" stop-color="${C.accent}" stop-opacity=".45"/>
+      <stop offset=".7" stop-color="${C.accent2}" stop-opacity=".08"/>
+      <stop offset="1" stop-color="${C.accent2}" stop-opacity="0"/>
     </radialGradient>
-    <filter id="blur6" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
     <linearGradient id="skyFade" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff"/>
       <stop offset=".7" stop-color="#fff" stop-opacity=".4"/>
     </linearGradient>
+    <!-- atmosfera: faixa macia em volta da borda (degradê radial, sem blur, que pesa na animação) -->
+    <radialGradient id="atmoFall" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${R + 34}">
+      <stop offset="${f((R - 6) / (R + 34))}" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="${f((R + 3) / (R + 34))}" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset="${f((R + 12) / (R + 34))}" stop-color="#fff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="atmoMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#atmoFall)"/></mask>
     <mask id="skyMask"><rect width="${W}" height="${rimY}" fill="url(#skyFade)"/></mask>
   </defs>
 
@@ -492,14 +563,14 @@ function footer() {
     <g fill="#fff" mask="url(#skyMask)">${stars(W, rimY, 70, 41)}</g>
     <rect width="${W}" height="${H}" fill="url(#haze)"/>
 
-    <circle cx="${mx}" cy="${my}" r="15" fill="url(#moon)"/>
+    ${moon}
 
     <g class="rise">
       <path d="${head.d}" fill="${C.fg}"/>
     </g>
 
     <!-- atmosfera, corpo e luz do sol na superfície -->
-    <circle cx="${cx}" cy="${cy}" r="${R + 6}" fill="none" stroke="url(#atmo)" stroke-width="14" filter="url(#blur6)"/>
+    <rect width="${W}" height="${H}" fill="url(#atmo)" mask="url(#atmoMask)"/>
     <circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#body)"/>
     <g clip-path="url(#planetClip)">
       <g transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)})">
